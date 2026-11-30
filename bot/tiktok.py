@@ -194,11 +194,18 @@ def total_rows(rows, start, end):
     # API errors and invalid responses still raise Unavailable above and never become zero.
     return amount
 
+# Failures that retrying cannot fix; anything else is treated as transient.
+_PERMANENT = ('TikTok authorization', 'TikTok reauthorization', 'TikTok account', 'TikTok reporting account')
+_RETRY_BACKOFFS = (1, 2)  # seconds between attempts, inside the shared 20s budget
+
 def spend(start, end, now=None):
     """Half-open aware period, UTC-aligned hours, including provider's current partial hour.
 
     Missing/empty/error responses never become zero. Five-minute successful snapshot
-    cache reduces calls; a failed refresh never returns an older hidden fallback.
+    cache reduces calls. Transient fetch failures are retried with a short backoff;
+    if they persist, the last good snapshot for the same window is returned flagged
+    stale (a real older value, never a guess). Permanent authorization/account
+    failures raise without retry or fallback.
     """
     now = now or datetime.now(timezone.utc)
     if start.tzinfo is None or end.tzinfo is None or end <= start or end > now + timedelta(seconds=2):
@@ -216,27 +223,42 @@ def spend(start, end, now=None):
             return dict(cached)
         _BUDGET.deadline = time.monotonic() + 20
         try:
-            _account()
-            rows, snapshots = [], []
-            # Live hourly API accepts one date per request only. Dates are
-            # padded to cover account-local and UTC filter interpretations;
-            # returned hour dimensions are UTC under the explicit query flag.
-            account_zone = timezone(-timedelta(hours=9))
-            first = min(start.date(), start.astimezone(account_zone).date())
-            last_hour = end - timedelta(microseconds=1)
-            last = max(last_hour.date(), last_hour.astimezone(account_zone).date())
-            while first <= last:
-                snap = _report_rows(first.isoformat(), first.isoformat())
-                snapshots.append(snap)
-                rows.extend(snap['rows'])
-                first += timedelta(days=1)
-            amount = total_rows(rows, start, end)
-            if not amount.is_finite() or amount > Decimal('1000000000000'):
-                raise Unavailable('TikTok spend outside display range')
-            snapshot = {'amount': amount, 'fetched_at': min(x['fetched_at'] for x in snapshots), 'cached_at': min(x['cached_at'] for x in snapshots)}
-            if len(_CACHE) > 20:
-                _CACHE.clear()
-            _CACHE[key] = snapshot
-            return dict(snapshot)
+            last_exc = None
+            for attempt in range(len(_RETRY_BACKOFFS) + 1):
+                try:
+                    _account()
+                    rows, snapshots = [], []
+                    # Live hourly API accepts one date per request only. Dates are
+                    # padded to cover account-local and UTC filter interpretations;
+                    # returned hour dimensions are UTC under the explicit query flag.
+                    account_zone = timezone(-timedelta(hours=9))
+                    first = min(start.date(), start.astimezone(account_zone).date())
+                    last_hour = end - timedelta(microseconds=1)
+                    last = max(last_hour.date(), last_hour.astimezone(account_zone).date())
+                    while first <= last:
+                        snap = _report_rows(first.isoformat(), first.isoformat())
+                        snapshots.append(snap)
+                        rows.extend(snap['rows'])
+                        first += timedelta(days=1)
+                    amount = total_rows(rows, start, end)
+                    if not amount.is_finite() or amount > Decimal('1000000000000'):
+                        raise Unavailable('TikTok spend outside display range')
+                    snapshot = {'amount': amount, 'fetched_at': min(x['fetched_at'] for x in snapshots), 'cached_at': min(x['cached_at'] for x in snapshots)}
+                    if len(_CACHE) > 20:
+                        _CACHE.clear()
+                    _CACHE[key] = snapshot
+                    return dict(snapshot)
+                except Unavailable as exc:
+                    last_exc = exc
+                    if any(str(exc).startswith(p) for p in _PERMANENT):
+                        raise
+                    if attempt < len(_RETRY_BACKOFFS):
+                        time.sleep(_RETRY_BACKOFFS[attempt])
+            stale = _CACHE.get(key)
+            if stale:
+                out = dict(stale)
+                out['stale'] = True
+                return out
+            raise last_exc
         finally:
             del _BUDGET.deadline

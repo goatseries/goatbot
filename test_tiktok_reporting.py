@@ -54,14 +54,36 @@ class SpendTests(unittest.TestCase):
         self.assertTrue(all(c.args[1]['multi_adv_report_in_utc_time'] is True for c in call.call_args_list))
     @patch.object(t,'_account')
     @patch.object(t,'_report_rows')
-    def test_success_cache_and_expired_failure_no_fallback(self,hourly,account):
+    def test_success_cache_and_expired_failure_stale_fallback(self,hourly,account):
         hourly.side_effect=lambda first,last:snap([row('2026-11-13 17:00:00')] if first=='2026-11-13' else [])
         start=dt('2026-11-13T05:00:00+00:00');now=dt('2026-11-13T18:38:00+00:00')
         self.assertEqual(t.spend(start,now,now)['amount'],Decimal('1.19'))
         t.spend(start,now+timedelta(seconds=20),now+timedelta(seconds=20));self.assertEqual(hourly.call_count,2)
         for v in t._CACHE.values():v['cached_at']=0
         hourly.side_effect=t.Unavailable('network')
+        with patch.object(t.time,'sleep'):
+            stale=t.spend(start,now,now)
+        self.assertEqual(stale['amount'],Decimal('1.19'));self.assertTrue(stale['stale']);self.assertEqual(stale['cached_at'],0)
+    @patch.object(t,'_account')
+    @patch.object(t,'_report_rows')
+    def test_transient_failure_retried_until_success(self,hourly,account):
+        calls={'n':0}
+        def flaky(first,last):
+            calls['n']+=1
+            if calls['n']==1:raise t.Unavailable('TikTok reporting request failed')
+            return snap([row('2026-11-13 17:00:00')] if first=='2026-11-13' else [])
+        hourly.side_effect=flaky
+        start=dt('2026-11-13T05:00:00+00:00');now=dt('2026-11-13T18:38:00+00:00')
+        with patch.object(t.time,'sleep') as sleep:
+            value=t.spend(start,now,now)
+        self.assertEqual(value['amount'],Decimal('1.19'));self.assertNotIn('stale',value);self.assertEqual(sleep.call_count,1)
+    @patch.object(t,'_account')
+    @patch.object(t,'_report_rows')
+    def test_permanent_failure_not_retried_no_fallback(self,hourly,account):
+        hourly.side_effect=t.Unavailable('TikTok authorization mismatch')
+        start=dt('2026-11-13T05:00:00+00:00');now=dt('2026-11-13T18:38:00+00:00')
         with self.assertRaises(t.Unavailable):t.spend(start,now,now)
+        self.assertEqual(hourly.call_count,1)
     def test_historical_partial_hour_rejected(self):
         with self.assertRaises(t.Unavailable):t.spend(dt('2026-11-13T05:00:00+00:00'),dt('2026-11-13T06:30:00+00:00'),dt('2026-11-13T18:38:00+00:00'))
 
@@ -91,10 +113,11 @@ class SpendTests(unittest.TestCase):
             call.assert_not_called()
     @patch.object(t,'_account')
     @patch.object(t,'_call')
-    def test_budget_and_rate_failure_stop_without_fallback(self,call,account):
+    def test_budget_and_rate_failure_retry_then_stop_without_fallback(self,call,account):
         call.side_effect=t.Unavailable('TikTok reporting data unavailable')
-        with self.assertRaises(t.Unavailable):t.spend(dt('2026-11-01T04:00:00+00:00'),dt('2026-11-13T18:38:00+00:00'),dt('2026-11-13T18:38:00+00:00'))
-        self.assertEqual(call.call_count,1);self.assertEqual(t._CACHE,{})
+        with patch.object(t.time,'sleep'):
+            with self.assertRaises(t.Unavailable):t.spend(dt('2026-11-01T04:00:00+00:00'),dt('2026-11-13T18:38:00+00:00'),dt('2026-11-13T18:38:00+00:00'))
+        self.assertEqual(call.call_count,3);self.assertEqual(t._CACHE,{})
         t._BUDGET.deadline=time.monotonic()-1
         try:
             with self.assertRaises(t.Unavailable):t._timeout()
@@ -183,6 +206,16 @@ class ReportingTests(unittest.TestCase):
     def test_missing_spend_not_zero(self,*mocks):
         start=dt('2026-11-13T00:00:00-05:00');now=dt('2026-11-13T13:38:00-05:00')
         ad=report._ad_totals(start,now,now);self.assertIsNone(ad['total']);self.assertIsNone(ad['tiktok']);self.assertEqual(ad['meta'],10)
+    @patch.object(report.meta,'_get',return_value={'currency':'USD','timezone_name':'America/New_York'})
+    @patch.object(report.meta,'spend',return_value=10)
+    @patch.object(t,'spend',return_value={'amount':Decimal('2.02'),'fetched_at':dt('2026-11-13T18:38:00+00:00'),'stale':True})
+    def test_stale_spend_used_and_flagged(self,*mocks):
+        start=dt('2026-11-13T00:00:00-05:00');now=dt('2026-11-13T13:38:00-05:00')
+        ad=report._ad_totals(start,now,now)
+        self.assertEqual(ad['total'],12.02);self.assertTrue(ad['tiktok_stale']);self.assertIn('last good fetch',ad['note'])
+        self.assertIn('TikTok $2.02 (stale)',report._spend_line(ad))
+        ad['tiktok_stale']=False
+        self.assertNotIn('stale',report._spend_line(ad))
     def test_scoreboard_no_double_revenue_and_failure(self):
         start=dt('2026-11-13T00:00:00-05:00');now=dt('2026-11-13T13:38:00-05:00')
         order={'cancelledAt':None,'customerJourneySummary':{'lastVisit':{'utmParameters':{'source':'tiktok'}}}}

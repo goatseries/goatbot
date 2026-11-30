@@ -161,8 +161,12 @@ def _ad_totals(start, end, now):
     try:
         snap = tiktok.spend(start, end, now)
         result["tiktok"] = float(snap["amount"])
+        result["tiktok_stale"] = bool(snap.get("stale"))
         fetched = snap["fetched_at"].astimezone(ZoneInfo(c.TZ))
-        result["note"] += ("; " if result["note"] else "") + "TikTok fetched " + fetched.strftime("%b %-d %-I:%M %p") + " ET; spend may lag or be revised"
+        note = "TikTok fetched " + fetched.strftime("%b %-d %-I:%M %p") + " ET; spend may lag or be revised"
+        if snap.get("stale"):
+            note = "TikTok live fetch failed; showing last good fetch from " + fetched.strftime("%b %-d %-I:%M %p") + " ET"
+        result["note"] += ("; " if result["note"] else "") + note
     except Exception as exc:
         # Only our fixed, non-provider error messages may be displayed.
         detail = str(exc) if isinstance(exc, tiktok.Unavailable) else "TikTok spend unavailable"
@@ -178,7 +182,8 @@ def _tagged_tiktok(orders, cogs):
 
 def _spend_line(ad):
     fmt = lambda v: f"${v:,.2f}" if v is not None else "unavailable"
-    return f"Ads {fmt(ad['total'])} · Meta {fmt(ad['meta'])} / TikTok {fmt(ad['tiktok'])}"
+    tt = fmt(ad['tiktok']) + (" (stale)" if ad.get("tiktok_stale") and ad["tiktok"] is not None else "")
+    return f"Ads {fmt(ad['total'])} · Meta {fmt(ad['meta'])} / TikTok {tt}"
 
 def _compact_marketplace(orders):
     """One line per marketplace (Amazon first, then Walmart); empty marketplaces are skipped."""
