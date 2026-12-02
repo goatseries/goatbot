@@ -118,9 +118,12 @@ def order_costs(o, cogs):
     cg, missing, lines, books, nonbook, gift_set, tags = 0.0, [], 0, 0, False, False, set()
     unmapped, assumed_books, ground = [], [], False
     units_cost = pack_cost = 0.0
+    dropship = other = 0
     for li in o["lineItems"]["nodes"]:
         lines += 1
         it, is_def = resolve(li, cfg)
+        if it and it.get("drop_ship"): dropship += 1
+        else: other += 1
         u = unit_cost(li, cogs, cfg)
         if u is None: missing.append(line_key(li))
         else: cg += u * li["quantity"]; units_cost += u * li["quantity"]
@@ -133,9 +136,10 @@ def order_costs(o, cogs):
         if it and it.get("wholesale"): tags.add("wholesale orders use retail packaging/label rules")
         if is_def: assumed_books.append(display(li)); tags.add("unmapped products assumed to be books")
         elif not it: unmapped.append(display(li))
-    # packaging: first matching rule in costs.json
+    dropship_only = dropship > 0 and other == 0
+    # packaging: first matching rule in costs.json (drop-ship-only orders never get packaging)
     pk = cfg.get("packaging_costs", {})
-    if pk and cfg.get("packaging_rules"):
+    if pk and cfg.get("packaging_rules") and not dropship_only:
         boxes = None
         for r in cfg["packaging_rules"]:
             w = r.get("when", {})
@@ -146,9 +150,11 @@ def order_costs(o, cogs):
             if r.get("assumed"): tags.add("packaging assumed: " + r["assumed"])
             break
         if boxes: pack_cost = sum(float(pk.get(x, 0)) for x in boxes); cg += pack_cost
-    # shipping label
+    # shipping label (drop-ship-only orders buy no label; delivery is inside the unit cost)
     tiers = cfg.get("shipping_label_by_books")
-    if tiers:
+    if dropship_only:
+        ship = 0.0
+    elif tiers:
         if books > 0:
             ship, est = _tier(books, tiers, cfg)
             if est: tags.add("label cost estimated (interpolated/extrapolated) for some book counts")
@@ -162,6 +168,9 @@ def order_costs(o, cogs):
         ship = c.SHIP_DEFAULT
         if not ship: tags.add("shipping not included yet")
     if tiers and ground and cfg.get("ground_label") is not None: ship = max(ship, float(cfg["ground_label"]))
+    express = cfg.get("express_label")
+    if express is not None and not dropship_only and any("express" in str((x or {}).get("title") or "").lower() for x in ((o.get("shippingLines") or {}).get("nodes") or [])):
+        ship = float(express); tags.add("express label flat rate")
     ret = max(0.0, float(o["totalRefundedSet"]["shopMoney"]["amount"]) - tax_refunded)
     return {"fee_real": fee_real, "tax": tax, "revenue": rev, "fees": fee, "cogs": cg, "shipping": ship, "returns": ret,
             "missing_cogs": missing, "lines": lines, "books": books, "tags": tags,

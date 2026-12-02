@@ -1,1 +1,1 @@
-VERSION = "v13.9.6"
+VERSION = "v13.9.7"

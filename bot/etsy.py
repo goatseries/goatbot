@@ -5,6 +5,7 @@ Read-only: receipts (orders) and the shop record. Money values are Etsy's
 the period unavailable, never zero. Etsy fees are not exposed per receipt, so
 figures are before Etsy fees, labeled as such in reports.
 """
+import html
 import json
 import os
 import threading
@@ -146,7 +147,8 @@ def _normalize(r):
             q = 0
         if q <= 0:
             continue
-        items.append({'title': (t.get('title') or '?').strip(), 'sku': (t.get('sku') or '').strip(), 'quantity': q})
+        items.append({'title': html.unescape((t.get('title') or '?').strip()), 'sku': (t.get('sku') or '').strip(), 'quantity': q,
+                      'transaction_id': t.get('transaction_id')})
     return {'receipt_id': int(r['receipt_id']), 'created': created, 'status': status or 'paid',
             'gross': gross, 'tax': tax, 'revenue': gross - tax, 'items': items}
 
@@ -226,18 +228,159 @@ def _product_units(receipts):
     return out
 
 
+_FEE_CACHE = {}  # receipt_id -> Decimal Etsy fees, only for receipts whose fees are fully posted
+_FEE_TYPES = {'transaction', 'shipping_transaction', 'offsite_ads_fee'}
+
+
+def _ledger(min_ts, max_ts):
+    """Payment-account ledger entries created in [min_ts, max_ts], paged."""
+    shop = _shop_id()
+    out, offset = [], 0
+    for _ in range(MAX_PAGES):
+        data = _get(f'/v3/application/shops/{shop}/payment-account/ledger-entries',
+                    {'min_created': int(min_ts), 'max_created': int(max_ts), 'limit': 100, 'offset': offset})
+        results = data.get('results')
+        if not isinstance(results, list):
+            raise Unavailable('Etsy ledger unavailable')
+        out.extend(results)
+        if len(results) < 100:
+            return out
+        offset += 100
+    raise Unavailable('Etsy ledger too large')
+
+
+def _is_fee(e):
+    t = str(e.get('ledger_type') or '')
+    return t in _FEE_TYPES or 'fee' in t
+
+
+def receipt_fees(receipts):
+    """{receipt_id: Decimal fees or None}. Fees = payment processing fee (payments endpoint) plus
+    transaction, shipping-transaction and offsite-ads fees (ledger). None when any part is not posted
+    yet or unreadable: never a partial number, never zero."""
+    out, todo = {}, []
+    for r in receipts:
+        if r['receipt_id'] in _FEE_CACHE:
+            out[r['receipt_id']] = _FEE_CACHE[r['receipt_id']]
+        else:
+            todo.append(r)
+    if not todo:
+        return out
+    ledger = None
+    try:
+        lo = min(r['created'] for r in todo).timestamp() - 3600
+        hi = min(time.time(), max(r['created'] for r in todo).timestamp() + 7 * 86400)
+        ledger = _ledger(lo, hi)
+    except Exception as e:
+        print('etsy ledger error: ' + type(e).__name__)
+    shop = _shop_id()
+    for r in todo:
+        rid = r['receipt_id']
+        out[rid] = None
+        if ledger is None:
+            continue
+        try:
+            pays = _get(f'/v3/application/shops/{shop}/receipts/{rid}/payments').get('results')
+            if not isinstance(pays, list) or not pays or any(str(p.get('status') or '').upper() != 'SETTLED' for p in pays):
+                continue
+            proc = sum((_money(p['amount_fees']) for p in pays), Decimal('0'))
+            tids = {t['transaction_id'] for t in r['items'] if t.get('transaction_id')}
+            mine = [e for e in ledger if _is_fee(e) and (
+                (e.get('reference_type') == 'receipt' and e.get('reference_id') == rid) or
+                (e.get('reference_type') == 'transaction' and e.get('reference_id') in tids))]
+            if not any(e.get('ledger_type') == 'transaction' for e in mine):
+                continue  # sale fees not posted yet
+            total = proc + sum((Decimal(-int(e['amount'])) / 100 for e in mine), Decimal('0'))
+            if total < 0:
+                continue
+            out[rid] = _FEE_CACHE[rid] = total
+        except Exception as e:
+            print('etsy fee read error: ' + type(e).__name__)
+    return out
+
+
+def _as_order(r, fees):
+    """Receipt -> Shopify-shaped order so costs.order_costs prices cost, packaging and label the same way."""
+    money = lambda v: {'shopMoney': {'amount': str(v)}}
+    nodes = [{'title': t['title'], 'name': t['title'], 'sku': t['sku'], 'quantity': t['quantity'], 'variant': None,
+              'product': {'title': t['title'], 'productType': '', 'tags': []}} for t in r['items']]
+    return {'totalPriceSet': money(r['gross']), 'totalTaxSet': money(r['tax']), 'currentTotalTaxSet': money(r['tax']),
+            'totalRefundedSet': money(0), 'lineItems': {'nodes': nodes}, 'shippingLines': {'nodes': []},
+            'transactions': [{'kind': 'SALE', 'status': 'SUCCESS', 'fees': [{'amount': {'amount': str(fees)}}]}]}
+
+
+def profits(receipts):
+    """{receipt_id: {'ok', 'profit', 'fees', 'why', 'estimated'}}: revenue (excl. tax) minus Etsy fees, product cost,
+    packaging and shipping label, using the same costs.json rules as website orders."""
+    fees = receipt_fees(receipts)
+    cogs = costs.load_cogs()
+    out = {}
+    for r in receipts:
+        f = fees.get(r['receipt_id'])
+        if f is None:
+            out[r['receipt_id']] = {'ok': False, 'why': 'Etsy fees not posted yet'}
+            continue
+        try:
+            k = costs.order_costs(_as_order(r, f), cogs)
+        except Exception as e:
+            print('etsy cost error: ' + type(e).__name__)
+            out[r['receipt_id']] = {'ok': False, 'why': 'cost unavailable'}
+            continue
+        if k['missing_cogs'] or k['unmapped']:
+            out[r['receipt_id']] = {'ok': False, 'why': 'cost missing for ' + ', '.join((k['unmapped'] + k['missing_cogs'])[:2])}
+            continue
+        out[r['receipt_id']] = {'ok': True, 'fees': f, 'estimated': bool(k['tags']),
+                                'profit': Decimal(str(round(k['revenue'] - k['fees'] - k['cogs'] - k['shipping'] - k['returns'], 2)))}
+    return out
+
+
+def receipt_profit(r):
+    """Profit info for one receipt; never raises."""
+    try:
+        return profits([r])[r['receipt_id']]
+    except Exception as e:
+        print('etsy profit error: ' + type(e).__name__)
+        return {'ok': False, 'why': 'profit unavailable'}
+
+
 def summary(start, end):
     """{'orders', 'revenue' (Decimal, excl. tax, before Etsy fees), 'books', 'units'} for the window."""
     receipts = cohort(start, end)
-    return {'orders': len(receipts), 'revenue': sum((r['revenue'] for r in receipts), Decimal('0')),
-            'books': _book_units(receipts), 'units': _product_units(receipts)}
+    out = {'orders': len(receipts), 'revenue': sum((r['revenue'] for r in receipts), Decimal('0')),
+           'books': _book_units(receipts), 'units': _product_units(receipts), 'profit': None, 'profit_missing': 0}
+    if receipts:
+        try:
+            p = profits(receipts)
+            ok = [v for v in p.values() if v['ok']]
+            out['profit'] = sum((v['profit'] for v in ok), Decimal('0')) if ok else None
+            out['profit_missing'] = len(p) - len(ok)
+            out['profit_estimated'] = any(v.get('estimated') for v in ok)
+        except Exception as e:
+            print('etsy profit error: ' + type(e).__name__)
+            out['profit_missing'] = len(receipts)
+    return out
 
 
-def sale_message(r):
-    """Etsy-labeled sale alert, matching the marketplace alert shape."""
+def profit_line(p):
+    if p.get('ok'):
+        return f"\U0001f4b0 Profit ${p['profit']:.2f}" + (" (estimated)" if p.get('estimated') else "") + f" \u00b7 after Etsy fees ${p['fees']:.2f}"
+    return "\u26a0\ufe0f Profit unavailable: " + p.get('why', 'data missing')
+
+
+def sale_message(r, p=None):
+    """Etsy-labeled sale alert. Profit is the headline; the full sale amount is shown only if profit was not computed (p is None)."""
     when = r['created'].astimezone(ZoneInfo(c.TZ)).strftime('%b %-d %-I:%M %p ET')
-    lines = [f"\U0001f6d2 ETSY SALE - ${r['revenue']:.2f} (excl. tax, before Etsy fees)", "",
-             f"\U0001f9fe Etsy receipt {r['receipt_id']} · paid",
+    if p is not None and p.get('ok'):
+        head = f"\U0001f6d2 ETSY SALE - ${p['profit']:.2f} profit" + (" (estimated)" if p.get('estimated') else "")
+        detail = [f"\U0001f4b8 After Etsy fees ${p['fees']:.2f}, cost, packaging and label"]
+    elif p is not None:
+        head = "\U0001f6d2 ETSY SALE"
+        detail = [profit_line(p)]
+    else:
+        head = f"\U0001f6d2 ETSY SALE - ${r['revenue']:.2f} (excl. tax, before Etsy fees)"
+        detail = []
+    lines = [head, "", *detail, *([""] if detail else []),
+             f"\U0001f9fe Etsy receipt {r['receipt_id']} \u00b7 paid",
              f"\U0001f552 sold {when}", ""]
     if r['items']:
         lines.append("\U0001f4e6 " + ", ".join(f"{t['title']} x{t['quantity']}" for t in r['items']))

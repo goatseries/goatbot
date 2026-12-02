@@ -145,6 +145,15 @@ def _etsy_cohort(start, end):
         print("etsy report error: " + type(e).__name__)
         return {"ok": False}
 
+def _etsy_line(e):
+    """Etsy revenue and, when readable, profit after Etsy fees, product cost and label."""
+    line = f"🛒 Etsy revenue ${e['revenue']:,.0f}"
+    if e.get("profit") is not None:
+        line += f" · profit ${e['profit']:,.0f}"
+    if e.get("profit_missing"):
+        line += f"\n⚠️ Etsy profit missing for {e['profit_missing']} order(s)"
+    return line
+
 def _ad_totals(start, end, now):
     """Separate reported sources; unknown spend never becomes zero."""
     result = {"meta": None, "tiktok": None, "total": None, "note": ""}
@@ -243,7 +252,7 @@ def scoreboard(period="t"):
     warning = "\n⚠️ Marketplace dates incomplete" if undated else ""
     etsy_line = ""
     if ets is not None:
-        if ets["ok"] and ets["orders"]: etsy_line = f"\n🛒 Etsy revenue ${ets['revenue']:,.0f}"
+        if ets["ok"] and ets["orders"]: etsy_line = "\n" + _etsy_line(ets)
         elif not ets["ok"]: warning += "\n⚠️ Etsy data unavailable"
     units = _units_line(os_, mp, extra=ets["units"].items() if ets and ets["ok"] else None)
     return (f"📊 {label} · {now.strftime('%-I:%M %p')} ET\n"
@@ -453,7 +462,7 @@ def weekly_recap():
     _ml = _compact_marketplace(mp_wk)
     if _ml: L.append(_ml)
     if ets_wk is not None:
-        if ets_wk["ok"] and ets_wk["orders"]: L.append(f"🛒 Etsy revenue ${ets_wk['revenue']:,.0f}")
+        if ets_wk["ok"] and ets_wk["orders"]: L.append(_etsy_line(ets_wk))
         elif not ets_wk["ok"]: L.append("⚠️ Etsy data unavailable")
     if subs[0] is not None and subs[1] is not None: L.append(f"📧 New contacts {subs[0]} · {_chg(subs[0], subs[1], money=False)}")
     elif subs[0] is not None: L.append(f"📧 New contacts {subs[0]}")

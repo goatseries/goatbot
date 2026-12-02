@@ -148,7 +148,20 @@
       "title_contains": [
         "hoodie"
       ],
-      "_note": "cost comes from the Shopify variant unit cost; not a book"
+      "drop_ship": true,
+      "_note": "Drop-shipped. unit cost comes from the Shopify variant cost-per-item, which Ian sets to the all-in supplier price (item + their shipping + tax, e.g. Black/S = 50.82 per the Dec 1 invoice). Hoodie-only orders get no label and no packaging; a hoodie in a mixed order adds no label beyond the book parcel."
+    },
+    {
+      "name": "Etsy Kids Sports Gift Set (assumed same as Ultimate Gift Set)",
+      "title_contains": [
+        "kids sports gift set"
+      ],
+      "type": "gift_set",
+      "gift_set": true,
+      "books_per_unit": 5,
+      "unit_cost": 16.75,
+      "ships_ground": true,
+      "assumed": "Etsy gift set contents (treated as Ultimate Gift Set)"
     }
   ],
   "unit_costs_by_type": {
@@ -426,5 +439,7 @@
   },
   "_components_note": "Book contents of bundles, used only for the books view of /top and /week. Bundles not listed (Big Four, Champions, Changed The Game, gift sets) are NOT expanded because their exact books are not confirmed; add them here when known. 2-book bundles and Legends/Full Roster come from the storefront descriptions and product names.",
   "exclude_zero_total": true,
-  "_zero_note": "Orders with a $0.00 total (100% discounted, e.g. giveaways made as draft orders) are excluded everywhere: scoreboards, /week, /top, /breakdown, sale alerts."
+  "_zero_note": "Orders with a $0.00 total (100% discounted, e.g. giveaways made as draft orders) are excluded everywhere: scoreboards, /week, /top, /breakdown, sale alerts.",
+  "express_label": 13.0,
+  "_express_note": "Orders whose Shopify shipping line is titled Express use this flat label cost instead of the book tier (Ian, Dec 2: charge $20, cost $13). Not applied to drop-ship-only orders."
 }

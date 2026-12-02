@@ -39,7 +39,7 @@ def etsy_poll(s, max_age_h):
             continue
         age_h = (now - r["created"]).total_seconds() / 3600
         if not fresh_etsy and 0 <= age_h <= max_age_h:
-            alert_send(etsy.sale_message(r))
+            alert_send(etsy.sale_message(r, etsy.receipt_profit(r)))
             es["alerted"].append(rid)
             print(f"alert (etsy): receipt {rid} sold {r['created'].isoformat()}")
         elif rid not in es["seen"]:

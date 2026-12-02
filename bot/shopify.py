@@ -30,7 +30,7 @@ query($q:String!,$after:String){orders(first:25,after:$after,query:$q,sortKey:CR
   displayFinancialStatus totalPriceSet{shopMoney{amount}} totalTaxSet{shopMoney{amount}} currentTotalTaxSet{shopMoney{amount}} totalRefundedSet{shopMoney{amount}}
   app{name}
   transactions(first:10){kind status gateway fees{amount{amount} taxAmount{amount}}}
-  totalShippingPriceSet{shopMoney{amount}}
+  totalShippingPriceSet{shopMoney{amount}} shippingLines(first:3){nodes{title}}
   customer{numberOfOrders}
   customerJourneySummary{lastVisit{utmParameters{source medium campaign content}}}
   lineItems(first:25){nodes{sku title name variantTitle product{title productType tags} quantity originalUnitPriceSet{shopMoney{amount}} variant{id title sku price inventoryItem{unitCost{amount}}}}}
