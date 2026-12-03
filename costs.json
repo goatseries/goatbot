@@ -152,16 +152,16 @@
       "_note": "Drop-shipped. unit cost comes from the Shopify variant cost-per-item, which Ian sets to the all-in supplier price (item + their shipping + tax, e.g. Black/S = 50.82 per the Dec 1 invoice). Hoodie-only orders get no label and no packaging; a hoodie in a mixed order adds no label beyond the book parcel."
     },
     {
-      "name": "Etsy Kids Sports Gift Set (assumed same as Ultimate Gift Set)",
+      "name": "Etsy Kids Sports Gift Set (4 books, plush, gift box)",
       "title_contains": [
         "kids sports gift set"
       ],
       "type": "gift_set",
       "gift_set": true,
-      "books_per_unit": 5,
-      "unit_cost": 16.75,
+      "books_per_unit": 4,
+      "unit_cost": 13.4,
       "ships_ground": true,
-      "assumed": "Etsy gift set contents (treated as Ultimate Gift Set)"
+      "assumed": "Etsy gift set: Ian says 4 books + plush + gift box. Cost = 4 x 1.35 + 8.00 plush; stickers/tattoos not costed"
     }
   ],
   "unit_costs_by_type": {

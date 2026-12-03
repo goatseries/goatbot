@@ -34,9 +34,9 @@ class EtsyProfitTests(unittest.TestCase):
 
     def test_gift_set_profit(self):
         p = self.run_profit(GIFT)
-        # 92.99 - 23.15 fees - (16.75 cost + 0.93 bundle box + 0.80 gift box) - 6.60 five-book label
+        # 92.99 - 23.15 fees - (13.40 cost + 0.93 bundle box + 0.80 gift box) - 6.19 ground label (4 books)
         self.assertTrue(p["ok"]); self.assertTrue(p["estimated"])
-        self.assertEqual(p["profit"], Decimal("44.76"))
+        self.assertEqual(p["profit"], Decimal("48.52"))
 
     def test_fees_not_posted_means_unavailable_not_zero(self):
         p = self.run_profit(GIFT, ledger=[])
@@ -67,7 +67,7 @@ class EtsyProfitTests(unittest.TestCase):
     def test_alert_text(self):
         p = self.run_profit(GIFT)
         msg = etsy.sale_message(GIFT, p)
-        self.assertIn("ETSY SALE - $44.76 profit (estimated)", msg); self.assertNotIn("92.99", msg)
+        self.assertIn("ETSY SALE - $48.52 profit (estimated)", msg); self.assertIn("Sale $92.99 \u00b7 Etsy fees $23.15", msg)
         self.assertIn("Etsy receipt 4262493908", msg)
 
     def test_alert_without_profit_unchanged(self):

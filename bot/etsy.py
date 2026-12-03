@@ -368,14 +368,14 @@ def profit_line(p):
 
 
 def sale_message(r, p=None):
-    """Etsy-labeled sale alert. Profit is the headline; the full sale amount is shown only if profit was not computed (p is None)."""
+    """Etsy-labeled sale alert. Profit is the headline with the sale amount as a small second line."""
     when = r['created'].astimezone(ZoneInfo(c.TZ)).strftime('%b %-d %-I:%M %p ET')
     if p is not None and p.get('ok'):
         head = f"\U0001f6d2 ETSY SALE - ${p['profit']:.2f} profit" + (" (estimated)" if p.get('estimated') else "")
-        detail = [f"\U0001f4b8 After Etsy fees ${p['fees']:.2f}, cost, packaging and label"]
+        detail = [f"\U0001f4b5 Sale ${r['revenue']:.2f} \u00b7 Etsy fees ${p['fees']:.2f}"]
     elif p is not None:
         head = "\U0001f6d2 ETSY SALE"
-        detail = [profit_line(p)]
+        detail = [profit_line(p), f"\U0001f4b5 Sale ${r['revenue']:.2f}"]
     else:
         head = f"\U0001f6d2 ETSY SALE - ${r['revenue']:.2f} (excl. tax, before Etsy fees)"
         detail = []
