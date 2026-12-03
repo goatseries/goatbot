@@ -337,6 +337,25 @@ def marketplace_revenue(mp_orders):
         rev += (gross - tax) - max(0.0, refunded - tax_refunded); valued += 1
     return {"orders": n, "valued": valued, "unvalued": n - valued,
             "revenue": rev if valued == n and n else (0.0 if n == 0 else None)}
+def amazon_profit(o):
+    """Profit for a seller-fulfilled (FBM) Amazon order: sale price ex tax - Amazon fees - product cost,
+    packaging and label (same rules as website orders). None when the order is not FBM Amazon.
+    {"ok": True, profit, fees, estimated} or {"ok": False, why}. Never partial, never zero-filled."""
+    if marketplace_name(o) != "Amazon": return None
+    if "fbm" not in {norm(t) for t in (o.get("tags") or [])}: return None
+    r = marketplace_revenue([o])
+    if r["valued"] != 1: return {"ok": False, "why": "sale price not available"}
+    f = load_config().get("amazon_fees") or {}
+    if f.get("referral_pct") is None: return {"ok": False, "why": "Amazon fee rate not set"}
+    try:
+        k = order_costs(o, load_cogs())
+    except Exception:
+        return {"ok": False, "why": "order cost unreadable"}
+    if k["missing_cogs"]: return {"ok": False, "why": "product cost missing"}
+    rev = r["revenue"]
+    fees = rev * float(f["referral_pct"]) / 100 + float(f.get("per_item") or 0) * sum(li["quantity"] for li in o["lineItems"]["nodes"])
+    est = bool(f.get("assumed") or k["tags"] or k["assumed_books"])
+    return {"ok": True, "profit": rev - fees - k["cogs"] - k["shipping"], "fees": fees, "revenue": rev, "estimated": est}
 def marketplace_name(o):
     """'Walmart' when the order carries a Walmart tag (seller id or 'Walmart US'), otherwise 'Amazon'."""
     m = _mp_cfg() or {}

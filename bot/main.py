@@ -13,8 +13,11 @@ def alert_send(text):
     """Sale alerts go to the home chat, plus any chat ids in ALERT_EXTRA_CHAT_IDS (comma-separated)."""
     telegram.send(text)
     for cid in [x.strip() for x in (os.environ.get("ALERT_EXTRA_CHAT_IDS") or "").split(",") if x.strip()]:
-        try: telegram.send(text, chat_id=cid)
-        except Exception as e: print(f"extra alert recipient failed: {type(e).__name__}")
+        for attempt in range(3):                      # a network blip must not silently drop a recipient's alert
+            try: telegram.send(text, chat_id=cid); break
+            except Exception as e:
+                print(f"extra alert recipient failed (try {attempt + 1}/3): {type(e).__name__}")
+                if attempt < 2: time.sleep(2 * (attempt + 1))
 def load():
     try: s = json.load(open(STATE))
     except Exception: s = {}

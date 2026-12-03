@@ -32,8 +32,17 @@ def amazon_sale_message(o):
         if estimate["amount"] is not None and estimate["estimated"]:
             price = f"estimated ${estimate['amount']:.2f}"
             note = f"website prices; before {mk} fees"
-    lines = [f"\U0001f6d2 {mk.upper()} SALE - {price} ({note})", "",
-        f"\U0001f9fe {o.get('name', '?')} · {mk} · {o.get('displayFinancialStatus', '?')}",
+    p = costs.amazon_profit(o)
+    if p and p["ok"]:
+        head = f"\U0001f6d2 AMAZON SALE - ${p['profit']:.2f} profit" + (" (estimated)" if p["estimated"] else "")
+        extra = [f"\U0001f4b5 Sale ${p['revenue']:.2f} \u00b7 Amazon fees ${p['fees']:.2f}", ""]
+    elif p:
+        head = f"\U0001f6d2 AMAZON SALE - {price}"
+        extra = [f"\u26a0\ufe0f Profit unavailable: {p['why']}", ""]
+    else:
+        head = f"\U0001f6d2 {mk.upper()} SALE - {price} ({note})"; extra = []
+    lines = [head, "", *extra,
+        f"\U0001f9fe {o.get('name', '?')} \u00b7 {mk} \u00b7 {o.get('displayFinancialStatus', '?')}",
         f"\U0001f552 sold {_when(o.get('processedAt'))}", "",
         "\U0001f4e6 " + ", ".join(f"{l['title']} x{l['quantity']}" for l in o["lineItems"]["nodes"])]
     return "\n".join(lines)
@@ -212,6 +221,10 @@ def _compact_marketplace_one(orders, name="Amazon"):
         return ""
     if "sales unavailable" in line:
         return line.split(" order(s)", 1)[0] + " orders · sales unavailable"
+    if name == "Amazon":
+        ps = [costs.amazon_profit(o) for o in orders if not o.get("cancelledAt")]
+        if ps and all(p and p["ok"] for p in ps):          # only when every counted order has a computable profit
+            line += f" · profit ${sum(p['profit'] for p in ps):,.0f}" + ("*" if any(p["estimated"] for p in ps) else "")
     return line
 
 def scoreboard(period="t"):

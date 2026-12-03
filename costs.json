@@ -321,6 +321,12 @@
     "source_names": [],
     "_note": "Marketplace Connect imports. Excluded from revenue, costs, profit, order counts, the sale feed, /costs, /unmapped and /top, like wholesale; reported separately per marketplace (Amazon, Walmart); Walmart seller id 10003074914 and 'Walmart US' tags mark Walmart orders (no profit math). Positive evidence only: (1) order_tags holds ONLY the seller-id tag (A1VR1642OHFXP4) - generic MC tags ('Amazon', 'Amazon US', 'FBA/FBM') are not exclusion evidence, they corroborate; (2) order_ids for exact Shopify order ids registered AFTER a controlled import is inspected (the id does not exist before the import); (3) source_names filled only from observed attribution of a real imported order."
   },
+  "amazon_fees": {
+    "referral_pct": 15.0,
+    "per_item": 1.8,
+    "assumed": "Amazon US book fee 15% + $1.80 per item, from Amazon's published fee schedule, not yet confirmed against Ian's Seller Central",
+    "_note": "Used only for seller-fulfilled (FBM-tagged) Amazon orders. Replace with the real figures from the order's Sales proceeds panel and delete the assumed key."
+  },
   "order_statuses": [
     "PAID",
     "PARTIALLY_REFUNDED"
