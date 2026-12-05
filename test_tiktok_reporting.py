@@ -190,6 +190,8 @@ class TokenTests(unittest.TestCase):
 
 @patch.dict(os.environ,{"META_AD_ACCOUNT_ID":"fixture-account"})
 class ReportingTests(unittest.TestCase):
+    def setUp(self):  # these cover the TikTok-enabled path (SHOW_TIKTOK=1); the default Meta-only path is in test_meta_only_reports.py
+        p = patch.object(report, 'SHOW_TIKTOK', True); p.start(); self.addCleanup(p.stop)
     def test_subset_not_all_missing_sources(self):
         orders=[{'customerJourneySummary':{'lastVisit':{'utmParameters':{'source':source}}},'cancelledAt':None} for source in ['tiktok','TikTok','facebook','',None]]
         orders+=[{'customerJourneySummary':{'lastVisit':{'utmParameters':{'source':'tiktok'}}},'cancelledAt':'cancelled'}]

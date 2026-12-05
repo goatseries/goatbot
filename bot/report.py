@@ -163,6 +163,8 @@ def _etsy_line(e):
         line += f"\n⚠️ Etsy profit missing for {e['profit_missing']} order(s)"
     return line
 
+SHOW_TIKTOK = os.environ.get("SHOW_TIKTOK", "0") == "1"   # v13.9.10: TikTok removed from reports (spend, totals, sales line); set SHOW_TIKTOK=1 to bring it back
+
 def _ad_totals(start, end, now):
     """Separate reported sources; unknown spend never becomes zero."""
     result = {"meta": None, "tiktok": None, "total": None, "note": ""}
@@ -176,6 +178,9 @@ def _ad_totals(start, end, now):
         result["meta"] = amount
     except Exception:
         result["note"] = "Meta spend unavailable"
+    if not SHOW_TIKTOK:
+        result["total"] = result["meta"]            # ad spend is Meta only
+        return result
     try:
         snap = tiktok.spend(start, end, now)
         result["tiktok"] = float(snap["amount"])
@@ -200,6 +205,7 @@ def _tagged_tiktok(orders, cogs):
 
 def _spend_line(ad):
     fmt = lambda v: f"${v:,.2f}" if v is not None else "unavailable"
+    if not SHOW_TIKTOK: return f"Ads {fmt(ad['total'])}"
     tt = fmt(ad['tiktok']) + (" (stale)" if ad.get("tiktok_stale") and ad["tiktok"] is not None else "")
     return f"Ads {fmt(ad['total'])} · Meta {fmt(ad['meta'])} / TikTok {tt}"
 
@@ -271,7 +277,7 @@ def scoreboard(period="t"):
     return (f"📊 {label} · {now.strftime('%-I:%M %p')} ET\n"
         f"💰 {profit_line}\n💵 Website sales ${t['revenue']:,.0f}{roas_text}\n"
         f"💸 {_spend_line(ad)}\n🧾 Costs ${costs_total:,.0f} · 💳 Orders {len(os_)}\n"
-        f"🎵 TikTok sales ${tt_revenue:,.0f} (included)\n"
+        + (f"🎵 TikTok sales ${tt_revenue:,.0f} (included)\n" if SHOW_TIKTOK else "") +
         f"{_books_line(os_, mp, extra=[('Etsy', ets['books'])] if ets and ets['ok'] else None)}"
         + ("\n" + units if units else "") +
         f"{subs}" + ("\n" + mp_line if mp_line else "") + etsy_line + warning)
@@ -471,7 +477,7 @@ def weekly_recap():
                      _book_units([o for o in allo if w0 <= created(o) < w1]) + _book_units(mp_prev) + (ets_prev["books"] if ets_prev and ets_prev["ok"] else 0),
                      extra=[("Etsy", ets_wk["books"])] if ets_wk and ets_wk["ok"] else None),
          *([uw] if uw else []),
-         f"🎵 TikTok sales ${tt_revenue:,.0f} (included)"]
+         *([f"🎵 TikTok sales ${tt_revenue:,.0f} (included)"] if SHOW_TIKTOK else [])]
     _ml = _compact_marketplace(mp_wk)
     if _ml: L.append(_ml)
     if ets_wk is not None:
