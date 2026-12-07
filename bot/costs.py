@@ -283,9 +283,34 @@ def _is_mp_order(o, m):
     if tags & {norm(t) for t in m.get("order_tags", [])}: return True
     src = (norm(o.get("sourceName")) + " " + norm((o.get("app") or {}).get("name"))).strip()
     return bool(src) and any(norm(x) and norm(x) in src for x in m.get("source_names", []))
+def amazon_order_id(o):
+    """The Amazon order id Marketplace Connect stamps on an order (custom attribute), or None."""
+    for a in (o.get("customAttributes") or []):
+        if norm(a.get("key")) == "amazon order id" and (a.get("value") or "").strip(): return a["value"].strip()
+    return None
+def is_draft_copy(o):
+    """Order created from a Shopify draft order (e.g. a manual copy made to buy a label)."""
+    return "draft" in (norm(o.get("sourceName")) + " " + norm((o.get("app") or {}).get("name")))
+def drop_duplicate_amazon(orders):
+    """One Shopify order per Amazon order id. A draft-order copy that carries an Amazon order id
+    is always dropped (the real Marketplace Connect import is the sale, even when it falls in
+    another reporting period). Any other same-id duplicate keeps the earliest created.
+    Orders with no Amazon order id are never touched."""
+    orders = [o for o in orders if not (amazon_order_id(o) and is_draft_copy(o))]
+    by = {}
+    for o in orders:
+        k = amazon_order_id(o)
+        if k: by.setdefault(k, []).append(o)
+    drop = set()
+    for grp in by.values():
+        if len(grp) < 2: continue
+        keep = min(grp, key=lambda o: o.get("createdAt") or "")
+        drop |= {id(o) for o in grp if o is not keep}
+    return [o for o in orders if id(o) not in drop]
 def split_marketplace(orders):
     """(retail_orders, marketplace_orders). Unlike wholesale this returns the excluded
     list itself so callers can report separate marketplace revenue from it."""
+    orders = drop_duplicate_amazon(orders)
     m = _mp_cfg()
     if not m: return orders, []
     keep, mp = [], []

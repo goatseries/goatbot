@@ -90,6 +90,7 @@ def marketplace_sale_decision(o, s, max_age_h):
     if o["id"] in s.get("alerted", []): return "skip"
     if o["id"] in s["seen"] and o["id"] not in s.get("recheck", {}): return "skip"
     if o["cancelledAt"]: return "seed"
+    if costs.amazon_order_id(o) and costs.is_draft_copy(o): return "seed"   # manual draft copy of an Amazon order: never a new sale
     pa = o.get("processedAt")
     if not pa: return "seed"                             # original sale date unknown: never alert
     try: age_h = (datetime.now(timezone.utc) - datetime.fromisoformat(pa.replace("Z", "+00:00"))).total_seconds() / 3600

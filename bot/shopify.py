@@ -29,6 +29,7 @@ query($q:String!,$after:String){orders(first:25,after:$after,query:$q,sortKey:CR
  nodes{id name createdAt processedAt updatedAt test cancelledAt closed tags sourceName
   displayFinancialStatus totalPriceSet{shopMoney{amount}} totalTaxSet{shopMoney{amount}} currentTotalTaxSet{shopMoney{amount}} totalRefundedSet{shopMoney{amount}}
   app{name}
+  customAttributes{key value}
   transactions(first:10){kind status gateway fees{amount{amount} taxAmount{amount}}}
   totalShippingPriceSet{shopMoney{amount}} shippingLines(first:3){nodes{title}}
   customer{numberOfOrders}
