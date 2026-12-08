@@ -35,6 +35,17 @@
       "gift_set": true
     },
     {
+      "name": "Etsy GOAT Series Gift Set (4 books + stickers, tattoos, tote; gift set)",
+      "title_contains": [
+        "goat series gift set"
+      ],
+      "type": "bundle",
+      "books_per_unit": 4,
+      "unit_cost": 6.4,
+      "gift_set": true,
+      "assumed": "Etsy GOAT Series Gift Set: Ian says 4 books (Jordan, Brady, Messi, Serena) + stickers, tattoos, tote. Cost = 4 x 1.35 + 1.00 tote, same as Legends Bundle; stickers/tattoos not costed"
+    },
+    {
       "name": "Full Roster Bundle",
       "title_contains": [
         "full roster"
@@ -426,6 +437,12 @@
     "gretzky brady": [
       "Wayne Gretzky",
       "Tom Brady"
+    ],
+    "goat series gift set": [
+      "Michael Jordan",
+      "Tom Brady",
+      "Lionel Messi",
+      "Serena Williams"
     ],
     "legends bundle": [
       "Michael Jordan",
